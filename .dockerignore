@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!backend/
+backend/*
+!backend/requirements.txt
+!app.py
+
+!assets/
+!assets/**

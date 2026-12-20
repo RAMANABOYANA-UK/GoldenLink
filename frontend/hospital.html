@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>GoldenLINK — Trauma Bay Dashboard</title>
+  <style>
+    body { margin:0; font-family: Arial; background:#0b1220; color:#e5e7eb; }
+    header { padding:12px 20px; background:#065f46; font-size:20px; font-weight:bold; }
+    .container { padding:20px; display:flex; gap:20px; }
+    .card { background:#111827; padding:20px; border-radius:10px; flex:1; }
+    .big { font-size:32px; color:#22c55e; font-weight:bold; }
+    .warn { color:#facc15; }
+  </style>
+</head>
+<body>
+<header>🏥 GoldenLINK — Hospital Trauma Bay</header>
+<div class="container">
+  <div class="card">
+    <h3>Incoming Patient</h3>
+    <div id="incoming">Waiting for dispatch...</div>
+  </div>
+  <div class="card">
+    <h3>Vitals (Pre-Arrival)</h3>
+    <div id="vitals">—</div>
+  </div>
+</div>
+<script>
+const ws = new WebSocket("ws://localhost:8000/ws");
+ws.onmessage = (e) => {
+  const data = JSON.parse(e.data);
+  if (data.event === "DISPATCH") {
+    document.getElementById("incoming").innerHTML = `
+      <div class="big">🚑 ${data.hospital_name}</div>
+      <p>Ambulance: <b>${data.ambulance}</b></p>
+      <p>Distance: <b>${data.eta_ambulance_km} km</b></p>
+      <p>Specialist required: <b>${data.trauma_packet.required_specialist}</b></p>
+    `;
+    document.getElementById("vitals").innerHTML = `
+      <p>Impact G-Force: <b>${data.trauma_packet.impact_g} G</b></p>
+      <p>Heart Rate: <b class="warn">${data.trauma_packet.victim_hr} bpm</b></p>
+      <p>SpO2: <b class="warn">${data.trauma_packet.spo2}%</b></p>
+      <p>Age: ${data.trauma_packet.victim_age}</p>
+      <p>Vehicle: ${data.trauma_packet.vehicle_type}</p>
+      <p><b>ACTION: Prepare trauma bay + blood products now.</b></p>
+    `;
+  }
+};
+</script>
+</body>
+</html>

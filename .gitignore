@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+goldenlink_working/
+node_modules/
+ml/vendor/
+.github/modernize/.runtime/
+*.zip
+.env
+.env.*
+*.pem
+*.key
+*.log

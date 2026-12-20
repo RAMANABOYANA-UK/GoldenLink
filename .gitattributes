@@ -1,0 +1,5 @@
+*.wasm binary
+*.tflite binary
+*.png binary
+*.cmd text eol=crlf
+assets/*.js -text

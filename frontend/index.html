@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>GoldenLINK Command Center</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <style>
+    body { margin:0; font-family: Arial; background:#0b1220; color:#e5e7eb; }
+    header { padding:12px 20px; background:#1e3a8a; font-size:20px; font-weight:bold; }
+    #map { height:72vh; width:65%; float:left; }
+    #panel { width:35%; float:left; height:72vh; padding:15px; box-sizing:border-box; background:#111827; overflow-y:auto;}
+    button { padding:10px 15px; margin:5px; border:none; border-radius:6px; background:#2563eb; color:white; cursor:pointer;}
+    .card { background:#1f2937; padding:10px; border-radius:8px; margin-bottom:8px; font-size:13px;}
+    .status-verifying { border-left:4px solid #facc15; }
+    .status-dispatch { border-left:4px solid #22c55e; }
+    .status-cancel { border-left:4px solid #ef4444; }
+  </style>
+</head>
+<body>
+<header>🚑 GoldenLINK — Command Center</header>
+<div id="map"></div>
+<div id="panel">
+  <button onclick="simulateCrash()">🚨 Simulate Crash</button>
+  <button onclick="reportMotion()">🏃 Victim Moved (Cancel)</button>
+  <div id="log"></div>
+  <div id="firstaid" style="display:none; margin-top:10px; background:#7f1d1d; padding:10px; border-radius:8px;">
+    <h4>🩸 Bystander First-Aid Co-Pilot</h4>
+    <ol>
+      <li>Check responsiveness. Keep victim still.</li>
+      <li>Apply pressure to bleeding wounds.</li>
+      <li>Do NOT remove helmet unless airway blocked.</li>
+      <li>Keep victim warm, monitor breathing.</li>
+    </ol>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map').setView([12.96, 77.60], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+const crashMarker = L.marker([12.9710, 77.6010]).addTo(map).bindPopup("Crash Site");
+
+const hospitalMarkers = {
+  "H1": [12.9634, 77.5870],
+  "H2": [12.9592, 77.6450],
+  "H3": [12.9285, 77.6233],
+  "H4": [13.0350, 77.5200]
+};
+for (const [id, coord] of Object.entries(hospitalMarkers)) {
+  L.marker(coord).addTo(map).bindPopup("Hospital " + id);
+}
+
+const ws = new WebSocket("ws://localhost:8000/ws");
+
+function log(msg, cls="") {
+  document.getElementById("log").innerHTML += `<div class="card ${cls}">${msg}</div>`;
+}
+
+function speak(text) {
+  if ('speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.95;
+    u.pitch = 1.0;
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(u);
+  }
+}
+
+function playFirstAidSequence() {
+  const steps = [
+    "Crash confirmed. Help is on the way.",
+    "Step 1: Check if the victim is responsive. Tap their shoulder and shout.",
+    "Step 2: Do not move the victim unless there is immediate danger. Keep their neck still.",
+    "Step 3: Apply firm pressure to any bleeding wound with cloth.",
+    "Step 4: Do not remove the helmet unless the victim is not breathing.",
+    "Step 5: Keep the victim warm and monitor breathing until the ambulance arrives."
+  ];
+  let i = 0;
+  function next() {
+    if (i >= steps.length) return;
+    speak(steps[i]);
+    i++;
+    setTimeout(next, 6000);
+  }
+  next();
+}
+
+function animatePath(coords, color, markerRef) {
+  if (!coords || coords.length < 2) return;
+  const poly = L.polyline(coords, {color, weight:4}).addTo(map);
+  let i = 0;
+  const move = setInterval(() => {
+    if (i >= coords.length) { clearInterval(move); return; }
+    markerRef.setLatLng(coords[i]);
+    i++;
+  }, 1200);
+  return poly;
+}
+
+ws.onmessage = (e) => {
+  const data = JSON.parse(e.data);
+  if (data.event === "VERIFYING") {
+    log(`⏳ Verifying crash ${data.crash_id}... waiting ${data.seconds}s`, "status-verifying");
+    document.getElementById("firstaid").style.display = "block";
+    speak("Possible crash detected. Confirming in twelve seconds.");
+  }
+  if (data.event === "CANCELLED") {
+    log(`❌ False alarm cancelled for ${data.crash_id}`, "status-cancel");
+    document.getElementById("firstaid").style.display = "none";
+    speak("False alarm. Cancelling emergency response.");
+  }
+  if (data.event === "DISPATCH") {
+    log(`✅ CONFIRMED! Ambulance <b>${data.ambulance}</b> → <b>${data.hospital_name}</b>`, "status-dispatch");
+    log(`📦 Trauma Packet: G=${data.trauma_packet.impact_g}, HR=${data.trauma_packet.victim_hr}, SpO2=${data.trauma_packet.spo2}`);
+    log(`🛏 Beds remaining at hospital: ${data.hospital_beds_remaining}`);
+
+    const ambMarker = L.marker(data.amb_path_coords[0] || [12.97, 77.59]).addTo(map).bindPopup("Ambulance " + data.ambulance);
+    animatePath(data.amb_path_coords, "blue", ambMarker);
+
+    const hospMarker = L.marker(data.hosp_path_coords[0] || [12.96, 77.59]).addTo(map).bindPopup(data.hospital_name);
+    animatePath(data.hosp_path_coords, "red", hospMarker);
+
+    playFirstAidSequence();
+  }
+};
+
+function simulateCrash() {
+  fetch("http://localhost:8000/crash", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({
+      crash_id: "C001" + Math.floor(Math.random()*1000),
+      impact_g: 4.5,
+      victim_hr: 120,
+      spo2: 89,
+      required_specialist: "neuro",
+      victim_age: 32,
+      vehicle_type: "two-wheeler"
+    })
+  });
+}
+
+function reportMotion() {
+  fetch("http://localhost:8000/motion", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({crash_id: "C001"})
+  });
+}
+</script>
+</body>
+</html>
